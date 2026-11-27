@@ -896,7 +896,7 @@ final class GameStore: ObservableObject {
         case "hold8": return game.holds.contains { $0.owner == ownCode && $0.power >= 1200 }
         case "defend10": return defaults.integer(forKey: raidsRepelledKey) >= 10
         case "keep15": return level("Keep") >= 15
-        case "researchAll": return researched >= 4
+        case "researchAll": return game.research.gatherLevel >= 5 && game.research.trainLevel >= 5 && game.research.marchLevel >= 5 && game.research.hospitalLevel >= 5
         case "keep20": return level("Keep") >= 20
         default: return false
         }
