@@ -502,49 +502,64 @@ final class GameStore: ObservableObject {
     }
 
     /// Moves marches through going → working → returning, then removes them.
+    /// Each march is advanced through every stage the elapsed time allows in
+    /// one call, so the launch catch-up finishes marches that came home while
+    /// the player was away. Live 1-second ticks run the same loop and still
+    /// advance one stage at a time, since a stage never completes within a tick.
     private func resolveMarches(_ t: Double) -> Bool {
         var changed = false
         var i = 0
         while i < game.marches.count {
-            let m = game.marches[i]
-            let travel = m.arrivesAt - m.startAt
-            switch m.state {
-            case "going":
-                if t >= m.arrivesAt {
-                    switch m.job {
-                    case .gather:
-                        game.marches[i].state = "working"
-                    case .scout:
-                        if let h = hold(at: m.toX, y: m.toY) {
-                            addLog("Scout \(h.name) power \(h.power)")
+            let travel = game.marches[i].arrivesAt - game.marches[i].startAt
+            let id = game.marches[i].id
+            while true {
+                let m = game.marches[i]
+                var progressed = false
+                switch m.state {
+                case "going":
+                    if t >= m.arrivesAt {
+                        switch m.job {
+                        case .gather:
+                            game.marches[i].state = "working"
+                        case .scout:
+                            if let h = hold(at: m.toX, y: m.toY) {
+                                addLog("Scout \(h.name) power \(h.power)")
+                            }
+                            game.marches[i].state = "returning"
+                        case .attack, .attackHold:
+                            game.marches[i] = resolveCombat(game.marches[i], t: t)
+                            game.marches[i].state = "returning"
                         }
-                        game.marches[i].state = "returning"
-                    case .attack, .attackHold:
-                        game.marches[i] = resolveCombat(game.marches[i], t: t)
-                        game.marches[i].state = "returning"
+                        progressed = true
                     }
-                    changed = true
-                }
-            case "working":
-                if t >= m.arrivesAt + 60_000 {
-                    applyGather(game.marches[i])
-                    game.marches[i].state = "returning"
-                    changed = true
-                }
-            case "returning":
-                let backAt = m.arrivesAt + (m.job == .gather ? 60_000 : 0) + travel
-                if t >= backAt {
-                    game.troops.add(m.troops)
-                    if let hn = m.heroName,
-                       let hi = game.heroes.firstIndex(where: { $0.name == hn }) {
-                        game.heroes[hi].assignedMarchId = nil
+                case "working":
+                    if t >= m.arrivesAt + 60_000 {
+                        applyGather(game.marches[i])
+                        game.marches[i].state = "returning"
+                        progressed = true
                     }
-                    game.marches.remove(at: i)
-                    changed = true
-                    continue
+                case "returning":
+                    let backAt = m.arrivesAt + (m.job == .gather ? 60_000 : 0) + travel
+                    if t >= backAt {
+                        game.troops.add(m.troops)
+                        if let hn = m.heroName,
+                           let hi = game.heroes.firstIndex(where: { $0.name == hn }) {
+                            game.heroes[hi].assignedMarchId = nil
+                        }
+                        game.marches.remove(at: i)
+                        progressed = true
+                    }
+                default:
+                    break
                 }
-            default:
-                break
+                guard progressed else { break }
+                changed = true
+                // A removal puts the next march at index i: step back so the
+                // outer loop's i += 1 lands on it instead of skipping it.
+                if game.marches.count <= i || game.marches[i].id != id {
+                    i -= 1
+                    break
+                }
             }
             i += 1
         }
