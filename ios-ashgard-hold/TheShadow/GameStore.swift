@@ -1075,12 +1075,11 @@ final class GameStore: ObservableObject {
 
     /// True when the goal's condition holds in the real game state.
     func expansionGoalDone(_ id: String) -> Bool {
-        let r = game.research
-        let researched = [r.gather, r.train, r.march, r.hospital].filter { $0 }.count
         let ownCode = game.alliance?.code ?? game.playerName
         switch id {
         case "keep10": return level("Keep") >= 10
-        case "research1": return researched >= 1
+        case "research1":
+            return game.research.gatherLevel >= 1 || game.research.trainLevel >= 1 || game.research.marchLevel >= 1 || game.research.hospitalLevel >= 1
         case "hold8": return game.holds.contains { $0.owner == ownCode && $0.power >= 1200 }
         case "defend10": return defaults.integer(forKey: raidsRepelledKey) >= 10
         case "keep15": return level("Keep") >= 15
