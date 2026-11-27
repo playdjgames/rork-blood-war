@@ -759,6 +759,54 @@ final class GameStore: ObservableObject {
         return movedTotal
     }
 
+    // MARK: - Garrison
+
+    /// The defense a hold's garrison adds to its own power.
+    func garrisonPower(_ hold: Hold) -> Int {
+        Self.power(hold.garrison, heroLevel: 0)
+    }
+
+    /// Stations idle troops in an owned hold. Returns the red error line,
+    /// or nil on success.
+    @discardableResult
+    func stationTroops(holdName: String, troops: TroopCounts) -> String? {
+        guard let hi = game.holds.firstIndex(where: { $0.name == holdName }) else { return "No such hold." }
+        guard game.holds[hi].owner == (game.alliance?.code ?? game.playerName) else { return "You do not own that hold." }
+        // Check the player has the troops
+        for type in Self.troopTypes {
+            if game.troops.value(type) < troops.value(type) { return "Not enough \(type)." }
+        }
+        // Move troops from idle into the hold
+        for type in Self.troopTypes {
+            let n = troops.value(type)
+            if n > 0 {
+                game.troops.subtract(type, n)
+                game.holds[hi].garrison.add(type, n)
+            }
+        }
+        save()
+        return nil
+    }
+
+    /// Recalls garrisoned troops back to idle. Returns the red error line,
+    /// or nil on success.
+    @discardableResult
+    func recallTroops(holdName: String, troops: TroopCounts) -> String? {
+        guard let hi = game.holds.firstIndex(where: { $0.name == holdName }) else { return "No such hold." }
+        for type in Self.troopTypes {
+            if game.holds[hi].garrison.value(type) < troops.value(type) { return "Not enough \(type) in garrison." }
+        }
+        for type in Self.troopTypes {
+            let n = troops.value(type)
+            if n > 0 {
+                game.holds[hi].garrison.subtract(type, n)
+                game.troops.add(type, n)
+            }
+        }
+        save()
+        return nil
+    }
+
     /// Raid clock: the next raid lands 90–300 s after the last one. It hits
     /// the Keep or any hold the player (or their alliance) owns — stronger
     /// holds are chosen slightly more often. A hold's raid power is its own
@@ -841,7 +889,7 @@ final class GameStore: ObservableObject {
         // than the hold overruns the walls and carries off 10% of its stores;
         // a weaker one is repelled and takes nothing.
         let raidPower = Int((Double(pick.power) * Double.random(in: 1.1...1.4)).rounded())
-        if raidPower > game.holds[hi].power {
+        if raidPower > game.holds[hi].power + garrisonPower(game.holds[hi]) {
             let food = Int(floor(Double(game.holds[hi].food) * 0.1))
             let wood = Int(floor(Double(game.holds[hi].wood) * 0.1))
             let stone = Int(floor(Double(game.holds[hi].stone) * 0.1))
