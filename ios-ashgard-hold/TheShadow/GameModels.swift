@@ -425,6 +425,12 @@ struct SaveRecord: Codable, Equatable {
     /// When the quests last reset (ms since 1970; 0 = never). Stops the
     /// reset from wiping progress on every tick while its window is open.
     var questsResetAt: Double = 0
+
+    // Expansion goals — the long track past the 5-hold victory.
+    /// How many expansion goals have been claimed.
+    var expansionGoalsCompleted: Int = 0
+    /// Which expansion goals are claimed, by id.
+    var expansionGoalsClaimed: [String: Bool] = [:]
 }
 
 /// Saves written before victory existed load with victory false.
@@ -458,5 +464,7 @@ extension SaveRecord {
         questTroopsTrained = try c.decodeIfPresent(Int.self, forKey: .questTroopsTrained) ?? 0
         questHoldsAttacked = try c.decodeIfPresent(Int.self, forKey: .questHoldsAttacked) ?? 0
         questsResetAt = try c.decodeIfPresent(Double.self, forKey: .questsResetAt) ?? 0
+        expansionGoalsCompleted = try c.decodeIfPresent(Int.self, forKey: .expansionGoalsCompleted) ?? 0
+        expansionGoalsClaimed = try c.decodeIfPresent([String: Bool].self, forKey: .expansionGoalsClaimed) ?? [:]
     }
 }

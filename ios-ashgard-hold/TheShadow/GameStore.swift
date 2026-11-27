@@ -752,6 +752,8 @@ final class GameStore: ObservableObject {
             let pct = win ? Int.random(in: 0...5) : Int.random(in: 15...25)
             if win {
                 addLog("Held the wall")
+                // Counts toward the "defend10" expansion goal.
+                defaults.set(defaults.integer(forKey: raidsRepelledKey) + 1, forKey: raidsRepelledKey)
             } else {
                 // Wound the raid's share of the idle troops: they move out of
                 // idle into beds.
@@ -798,6 +800,8 @@ final class GameStore: ObservableObject {
             addLog("Raid (power \(comma(raidPower))) overran \(pick.name) — \(comma(food + wood)) supplies lost.")
         } else {
             addLog("Raid (power \(comma(raidPower))) was repelled at \(pick.name).")
+            // Counts toward the "defend10" expansion goal.
+            defaults.set(defaults.integer(forKey: raidsRepelledKey) + 1, forKey: raidsRepelledKey)
         }
         return true
     }
@@ -815,6 +819,68 @@ final class GameStore: ObservableObject {
             died += n - moved
         }
         if died > 0 { addLog("\(died) died, hospital full.") }
+    }
+
+    // MARK: - Expansion goals
+
+    /// The seven expansion goals, in order — the long track that continues
+    /// past the 5-hold victory.
+    static let expansionGoals: [(id: String, title: String)] = [
+        ("keep10", "Upgrade the Keep to level 10"),
+        ("research1", "Complete any one research field"),
+        ("hold8", "Own a Hold with power 1200 or higher"),
+        ("defend10", "Repel 10 incoming raids"),
+        ("keep15", "Upgrade the Keep to level 15"),
+        ("researchAll", "Complete all four research fields"),
+        ("keep20", "Upgrade the Keep to level 20"),
+    ]
+
+    /// Claims counter for "defend10": raids the walls have turned back.
+    private let raidsRepelledKey = "bw.raidsRepelled"
+
+    /// True when the goal's condition holds in the real game state.
+    func expansionGoalDone(_ id: String) -> Bool {
+        let r = game.research
+        let researched = [r.gather, r.train, r.march, r.hospital].filter { $0 }.count
+        let ownCode = game.alliance?.code ?? game.playerName
+        switch id {
+        case "keep10": return level("Keep") >= 10
+        case "research1": return researched >= 1
+        case "hold8": return game.holds.contains { $0.owner == ownCode && $0.power >= 1200 }
+        case "defend10": return defaults.integer(forKey: raidsRepelledKey) >= 10
+        case "keep15": return level("Keep") >= 15
+        case "researchAll": return researched >= 4
+        case "keep20": return level("Keep") >= 20
+        default: return false
+        }
+    }
+
+    /// The reward a goal pays at its tier: goals 1–3, goals 4–6, and the
+    /// last goal each pay their own bonus of food and wood.
+    static func expansionGoalReward(_ id: String) -> Resources? {
+        guard let index = expansionGoals.firstIndex(where: { $0.id == id }) else { return nil }
+        switch index {
+        case 0...2: return Resources(food: 5000, wood: 2000, stone: 0, iron: 0, gold: 0)
+        case 3...5: return Resources(food: 15000, wood: 7000, stone: 0, iron: 0, gold: 0)
+        default: return Resources(food: 50000, wood: 25000, stone: 0, iron: 0, gold: 0)
+        }
+    }
+
+    /// Claims an expansion goal: pays its resource bonus when its condition
+    /// holds. Does nothing when it is already claimed or not yet finished.
+    /// Returns the red error line, or nil on success.
+    @discardableResult
+    func claimExpansionGoal(_ id: String) -> String? {
+        guard game.expansionGoalsClaimed[id] != true else { return nil }
+        guard let reward = Self.expansionGoalReward(id) else { return "Unknown goal." }
+        guard expansionGoalDone(id) else { return "Not finished yet." }
+        game.expansionGoalsClaimed[id] = true
+        game.expansionGoalsCompleted += 1
+        game.resources.add("food", reward.food)
+        game.resources.add("wood", reward.wood)
+        addLog("Expansion goal completed: \(id)")
+        save()
+        return nil
     }
 
     // MARK: - Upgrade
