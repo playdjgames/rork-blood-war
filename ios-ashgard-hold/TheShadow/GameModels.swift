@@ -310,7 +310,8 @@ enum HeroSkill: String, CaseIterable {
 
 // MARK: - Holds
 
-/// One rival hold. JSON: {name, x, y, power, food, wood, shieldUntil}.
+/// One rival hold. JSON: {name, x, y, power, food, wood, stone, iron,
+/// shieldUntil}. Stone and iron default to 0 so old saves still load.
 struct Hold: Codable, Equatable, Identifiable {
     var name: String
     var x: Int
@@ -318,9 +319,29 @@ struct Hold: Codable, Equatable, Identifiable {
     var power: Int
     var food: Int
     var wood: Int
+    var stone: Int = 0
+    var iron: Int = 0
     var shieldUntil: Double
     var owner: String?
     var id: String { name }
+}
+
+/// Stone and iron are optional on decode: saves written before the fields
+/// existed load with them at 0.
+extension Hold {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        name = try c.decode(String.self, forKey: .name)
+        x = try c.decode(Int.self, forKey: .x)
+        y = try c.decode(Int.self, forKey: .y)
+        power = try c.decode(Int.self, forKey: .power)
+        food = try c.decode(Int.self, forKey: .food)
+        wood = try c.decode(Int.self, forKey: .wood)
+        stone = try c.decodeIfPresent(Int.self, forKey: .stone) ?? 0
+        iron = try c.decodeIfPresent(Int.self, forKey: .iron) ?? 0
+        shieldUntil = try c.decode(Double.self, forKey: .shieldUntil)
+        owner = try c.decodeIfPresent(String.self, forKey: .owner)
+    }
 }
 
 // MARK: - Alliance

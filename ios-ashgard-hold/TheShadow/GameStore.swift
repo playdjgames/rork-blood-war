@@ -141,7 +141,8 @@ final class GameStore: ObservableObject {
         let buildings = buildingOrder.map { Building(name: $0, level: 1) }
         let holds = holdSpots.enumerated().map { i, spot in
             Hold(name: "Hold \(i + 1)", x: spot.0, y: spot.1, power: 800,
-                 food: 2000, wood: 2000, shieldUntil: 0, owner: nil)
+                 food: 2000, wood: 2000, stone: 500, iron: 500,
+                 shieldUntil: 0, owner: nil)
         }
         let heroes = [
             Hero(name: "Bram", title: "the Stone", level: 1, assignedMarchId: nil, skill: "attack"),
@@ -652,20 +653,26 @@ final class GameStore: ObservableObject {
         }
         if win, m.job == .attackHold, let h = holdRef,
            let hi = game.holds.firstIndex(where: { $0.id == h.id }) {
-            // The victor plunders 8% of the defender's stores, scaled by
-            // the attacking army's troop mix.
+            // The victor plunders 8% of the defender's stores (all four
+            // resources; food and wood scale with the army's troop mix).
             let mult = troopResourceMultiplier(m.troops)
             let food = Int(floor(Double(game.holds[hi].food) * 0.08 * mult.food))
             let wood = Int(floor(Double(game.holds[hi].wood) * 0.08 * mult.wood))
+            let stone = Int(floor(Double(game.holds[hi].stone) * 0.08))
+            let iron = Int(floor(Double(game.holds[hi].iron) * 0.08))
             game.resources.food += food
             game.resources.wood += wood
+            game.resources.stone += stone
+            game.resources.iron += iron
             game.holds[hi].food -= food
             game.holds[hi].wood -= wood
+            game.holds[hi].stone -= stone
+            game.holds[hi].iron -= iron
             game.holds[hi].shieldUntil = t + 300_000
             let newOwner = game.alliance != nil ? game.alliance!.code : game.playerName
             game.holds[hi].owner = newOwner
             game.questHoldsAttacked += 1
-            addLog("\(game.holds[hi].name) taken by \(newOwner).")
+            addLog("\(game.holds[hi].name) taken by \(newOwner) — plundered \(comma(food + wood + stone + iron)) supplies.")
             claimOnServer(x: game.holds[hi].x, y: game.holds[hi].y, power: my)
             let owned = game.holds.filter { $0.owner == newOwner }.count
             if owned >= 5 {
@@ -677,16 +684,23 @@ final class GameStore: ObservableObject {
         if !win, m.job == .attackHold, let h = holdRef,
            let hi = game.holds.firstIndex(where: { $0.id == h.id }) {
             // Driven off, but the assault still carried off 10% of the
-            // hold's stores, scaled by the attacking army's troop mix.
+            // hold's stores (all four resources; food and wood scale with
+            // the army's troop mix).
             let mult = troopResourceMultiplier(m.troops)
             let food = Int(floor(Double(game.holds[hi].food) * 0.1 * mult.food))
             let wood = Int(floor(Double(game.holds[hi].wood) * 0.1 * mult.wood))
+            let stone = Int(floor(Double(game.holds[hi].stone) * 0.1))
+            let iron = Int(floor(Double(game.holds[hi].iron) * 0.1))
             game.resources.food += food
             game.resources.wood += wood
+            game.resources.stone += stone
+            game.resources.iron += iron
             game.holds[hi].food -= food
             game.holds[hi].wood -= wood
-            if food + wood > 0 {
-                addLog("Driven off \(game.holds[hi].name) — carried off \(comma(food + wood)) supplies.")
+            game.holds[hi].stone -= stone
+            game.holds[hi].iron -= iron
+            if food + wood + stone + iron > 0 {
+                addLog("Driven off \(game.holds[hi].name) — carried off \(comma(food + wood + stone + iron)) supplies.")
             }
         }
         combatFlash = CombatFlash(text: "\(win ? "Victory" : "Defeat") – \(pct)% casualties",
