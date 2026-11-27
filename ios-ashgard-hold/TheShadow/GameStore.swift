@@ -868,9 +868,25 @@ final class GameStore: ObservableObject {
     private let aiGrowthKey = "bw.aiGrowthAt"
 
     /// Once per real-world day: every Wastes Raiders camp gains 50 power
-    /// (capped at 2000) plus 200 food and 200 wood. The first call only
-    /// starts the daily clock.
+    /// (capped at 2000) plus 200 food and 200 wood. A save from before the
+    /// faction existed gets its three camps on the first call. The first
+    /// call only starts the daily clock.
     func growAI() {
+        // One-time migration: an old save loaded with an empty aiHolds.
+        if game.aiHolds.isEmpty {
+            game.aiHolds = [
+                Hold(name: "Raider Camp 1", x: 5, y: 5, power: 600,
+                     food: 1000, wood: 1000, stone: 200, iron: 200,
+                     shieldUntil: 0, owner: "Wastes Raiders"),
+                Hold(name: "Raider Camp 2", x: 45, y: 5, power: 700,
+                     food: 1200, wood: 1200, stone: 300, iron: 300,
+                     shieldUntil: 0, owner: "Wastes Raiders"),
+                Hold(name: "Raider Camp 3", x: 5, y: 45, power: 800,
+                     food: 1500, wood: 1500, stone: 400, iron: 400,
+                     shieldUntil: 0, owner: "Wastes Raiders"),
+            ]
+            save()
+        }
         let t = now()
         let last = defaults.double(forKey: aiGrowthKey)
         guard last > 0 else {
