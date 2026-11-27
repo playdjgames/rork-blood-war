@@ -150,7 +150,7 @@ final class GameStore: ObservableObject {
             Hero(name: "Holt", title: "the Ash", level: 1, assignedMarchId: nil, skill: "march"),
         ]
 
-        return SaveRecord(
+        var record = SaveRecord(
             playerName: "Lord",
             keepLevel: 1,
             x: 25,
@@ -172,6 +172,19 @@ final class GameStore: ObservableObject {
             victory: false,
             victoryWinner: nil
         )
+        // The Wastes Raiders: three AI camps that grow a little each day.
+        record.aiHolds = [
+            Hold(name: "Raider Camp 1", x: 5, y: 5, power: 600,
+                 food: 1000, wood: 1000, stone: 200, iron: 200,
+                 shieldUntil: 0, owner: "Wastes Raiders"),
+            Hold(name: "Raider Camp 2", x: 45, y: 5, power: 700,
+                 food: 1200, wood: 1200, stone: 300, iron: 300,
+                 shieldUntil: 0, owner: "Wastes Raiders"),
+            Hold(name: "Raider Camp 3", x: 5, y: 45, power: 800,
+                 food: 1500, wood: 1500, stone: 400, iron: 400,
+                 shieldUntil: 0, owner: "Wastes Raiders"),
+        ]
+        return record
     }
 
     /// Marks that the player chose to keep playing after the 5-hold victory:
@@ -421,8 +434,10 @@ final class GameStore: ObservableObject {
         if changed { save() }
     }
 
-    /// Full catch-up on launch: production (max 4 h), queues, marches, incoming.
+    /// Full catch-up on launch: daily AI growth, production (max 4 h),
+    /// queues, marches, incoming.
     private func catchUp() {
+        growAI()
         tick()
     }
 
@@ -807,6 +822,31 @@ final class GameStore: ObservableObject {
         return nil
     }
 
+    // MARK: - Wastes Raiders
+
+    private let aiGrowthKey = "bw.aiGrowthAt"
+
+    /// Once per real-world day: every Wastes Raiders camp gains 50 power
+    /// (capped at 2000) plus 200 food and 200 wood. The first call only
+    /// starts the daily clock.
+    func growAI() {
+        let t = now()
+        let last = defaults.double(forKey: aiGrowthKey)
+        guard last > 0 else {
+            defaults.set(t, forKey: aiGrowthKey)
+            return
+        }
+        guard t - last >= 86_400_000 else { return }
+        defaults.set(t, forKey: aiGrowthKey)
+        guard !game.aiHolds.isEmpty else { return }
+        for i in game.aiHolds.indices {
+            game.aiHolds[i].power = min(2000, game.aiHolds[i].power + 50)
+            game.aiHolds[i].food += 200
+            game.aiHolds[i].wood += 200
+        }
+        save()
+    }
+
     /// Raid clock: the next raid lands 90–300 s after the last one. It hits
     /// the Keep or any hold the player (or their alliance) owns — stronger
     /// holds are chosen slightly more often. A hold's raid power is its own
@@ -823,13 +863,19 @@ final class GameStore: ObservableObject {
         guard t >= next else { return false }
         defaults.set(t + Double.random(in: 90_000...300_000), forKey: nextRaidKey)
         guard game.shieldUntil <= t else { return true }
-        // Candidates with a slight preference for stronger targets.
-        var candidates: [(name: String, holdIndex: Int?, power: Int, weight: Double)] = [
-            (name: "the Keep", holdIndex: nil, power: 800, weight: 1)
+        // Candidates with a slight preference for stronger targets. Raids
+        // can also muster at a Wastes Raiders camp (aiIndex) and march on
+        // the Keep with the camp's current power.
+        var candidates: [(name: String, holdIndex: Int?, aiIndex: Int?, power: Int, weight: Double)] = [
+            (name: "the Keep", holdIndex: nil, aiIndex: nil, power: 800, weight: 1)
         ]
         let ownCode = game.alliance?.code ?? game.playerName
         for (i, h) in game.holds.enumerated() where h.owner == ownCode {
-            candidates.append((name: h.name, holdIndex: i, power: h.power,
+            candidates.append((name: h.name, holdIndex: i, aiIndex: nil, power: h.power,
+                               weight: 1 + Double(h.power) / 2000))
+        }
+        for (i, h) in game.aiHolds.enumerated() {
+            candidates.append((name: h.name, holdIndex: nil, aiIndex: i, power: h.power,
                                weight: 1 + Double(h.power) / 2000))
         }
         let total = candidates.reduce(0) { $0 + $1.weight }
@@ -841,8 +887,14 @@ final class GameStore: ObservableObject {
         }
         guard let hi = pick.holdIndex else {
             // The Keep raid: it scales with the Keep's level, and is beaten
-            // by troops and wall.
-            let keepRaidPower = 400 + (game.keepLevel * 80)
+            // by troops and wall. A raid mustering at a Wastes Raiders camp
+            // uses the camp's current power instead.
+            let keepRaidPower: Int
+            if pick.aiIndex != nil {
+                keepRaidPower = pick.power
+            } else {
+                keepRaidPower = 400 + (game.keepLevel * 80)
+            }
             let defense = Self.power(game.troops, heroLevel: 0) + level("Wall") * 50
             let win = keepRaidPower <= defense
             // Casualties: 0–5% holding the wall, 15–25% when it falls.

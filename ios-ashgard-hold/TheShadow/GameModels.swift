@@ -484,6 +484,10 @@ struct SaveRecord: Codable, Equatable {
     var expansionGoalsClaimed: [String: Bool] = [:]
     /// The player chose to keep playing after the 5-hold victory overlay.
     var continuedAfterVictory: Bool = false
+
+    // Wastes Raiders — the AI faction.
+    /// The three AI camps. Empty on saves written before the faction existed.
+    var aiHolds: [Hold] = []
 }
 
 /// Saves written before victory existed load with victory false.
@@ -520,5 +524,6 @@ extension SaveRecord {
         expansionGoalsCompleted = try c.decodeIfPresent(Int.self, forKey: .expansionGoalsCompleted) ?? 0
         expansionGoalsClaimed = try c.decodeIfPresent([String: Bool].self, forKey: .expansionGoalsClaimed) ?? [:]
         continuedAfterVictory = try c.decodeIfPresent(Bool.self, forKey: .continuedAfterVictory) ?? false
+        aiHolds = try c.decodeIfPresent([Hold].self, forKey: .aiHolds) ?? []
     }
 }
