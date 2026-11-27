@@ -778,7 +778,7 @@ final class GameStore: ObservableObject {
                 if !plundered.isEmpty {
                     addLog("Raiders plundered \(plundered.joined(separator: ", ")).")
                 }
-                addLog("Hold 1 hit the Keep")
+                addLog("\(pick.name) hit the Keep")
             }
             combatFlash = CombatFlash(text: "\(win ? "Victory" : "Defeat") – \(pct)% casualties",
                                       x: game.x, y: game.y)
