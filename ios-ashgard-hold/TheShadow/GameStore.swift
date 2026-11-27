@@ -838,9 +838,13 @@ final class GameStore: ObservableObject {
         if raidPower > game.holds[hi].power {
             let food = Int(floor(Double(game.holds[hi].food) * 0.1))
             let wood = Int(floor(Double(game.holds[hi].wood) * 0.1))
+            let stone = Int(floor(Double(game.holds[hi].stone) * 0.1))
+            let iron = Int(floor(Double(game.holds[hi].iron) * 0.1))
             game.holds[hi].food -= food
             game.holds[hi].wood -= wood
-            addLog("Raid (power \(comma(raidPower))) overran \(pick.name) — \(comma(food + wood)) supplies lost.")
+            game.holds[hi].stone -= stone
+            game.holds[hi].iron -= iron
+            addLog("Raid (power \(comma(raidPower))) overran \(pick.name) — \(comma(food + wood + stone + iron)) supplies lost.")
         } else {
             addLog("Raid (power \(comma(raidPower))) was repelled at \(pick.name).")
             // Counts toward the "defend10" expansion goal.
