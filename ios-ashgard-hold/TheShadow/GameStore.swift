@@ -927,7 +927,7 @@ final class GameStore: ObservableObject {
         // can also muster at a Wastes Raiders camp (aiIndex) and march on
         // the Keep with the camp's current power.
         var candidates: [(name: String, holdIndex: Int?, aiIndex: Int?, power: Int, weight: Double)] = [
-            (name: "the Keep", holdIndex: nil, aiIndex: nil, power: 800, weight: 1)
+            (name: "the Keep", holdIndex: nil, aiIndex: nil, power: 0, weight: 1)
         ]
         let ownCode = game.alliance?.code ?? game.playerName
         for (i, h) in game.holds.enumerated() where h.owner == ownCode {
@@ -1561,8 +1561,10 @@ final class GameStore: ObservableObject {
         case .attackHold: jobBody = "Your army reached the hold's walls."
         case .scout: jobBody = "Your scouts reached their destination."
         }
+        // Gather marches work for 60 s after arrival; fire then, not early.
+        let gatherDelay: Double = job == .gather ? 60_000 : 0
         scheduleNotification(id: "march-\(id)", title: "March arrived", body: jobBody,
-                             after: (march.arrivesAt - t) / 1000)
+                             after: (march.arrivesAt - t + gatherDelay) / 1000)
         SoundPlayer.shared.playMarch()
         save()
         return nil
