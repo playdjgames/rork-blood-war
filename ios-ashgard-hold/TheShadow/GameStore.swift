@@ -254,13 +254,13 @@ final class GameStore: ObservableObject {
     /// Open plots unlocked at the current Keep level. The Keep gates the
     /// whole 42-space schedule — the 9 starting lots included — so the open
     /// plots are 42-step minus the 9 standing: Keep 1–2 → 3 open, 3–4 → 9,
-    /// 5–9 → 15, 10–11 → 21, 12–14 → 27, 15+ → all 33.
+    /// 5 → 15, 6–9 → 21, 10–14 → 27, 15+ → all 33.
     func unlockedOpenPlots() -> Int {
         switch game.keepLevel {
         case ..<3: return 3
         case ..<5: return 9
-        case ..<10: return 15
-        case ..<12: return 21
+        case ..<6: return 15
+        case ..<10: return 21
         case ..<15: return 27
         default: return 33
         }
@@ -324,9 +324,30 @@ final class GameStore: ObservableObject {
         return ms.rounded()
     }
 
-    /// Upgrade cost at current level L, paid up front.
+    /// Upgrade cost at current level L, paid up front. Keep levels 6–20
+    /// follow the master schedule: wood doubles from 2000 to 7500 by level
+    /// 9, then +50% per level to level 20; metal doubles from 1000 to 3500
+    /// by level 9, then +50% per level.
     func upgradeCost(_ level: Int) -> Resources {
-        Resources(food: level * 200, wood: level * 200, stone: level * 150, iron: level * 100, gold: 0)
+        guard level >= 6, level <= 20 else {
+            return Resources(food: level * 200, wood: level * 200, stone: level * 150, iron: level * 100, gold: 0)
+        }
+        let woodSchedule = [2000, 3000, 5000, 7500]
+        let metalSchedule = [1000, 1500, 2500, 3500]
+        var wood: Int
+        var metal: Int
+        if level <= 9 {
+            wood = woodSchedule[level - 6]
+            metal = metalSchedule[level - 6]
+        } else {
+            wood = woodSchedule[3]
+            metal = metalSchedule[3]
+            for _ in 10...level {
+                wood = Int((Double(wood) * 1.5).rounded(.down))
+                metal = Int((Double(metal) * 1.5).rounded(.down))
+            }
+        }
+        return Resources(food: 0, wood: wood, stone: 0, iron: metal, gold: 0)
     }
 
     func mmss(_ ms: Double) -> String {
@@ -712,9 +733,7 @@ final class GameStore: ObservableObject {
         let t = now()
         guard game.upgrade == nil else { return "Busy" }
         guard let b = building(name, plot: plot) else { return nil }
-        if name == "Keep" {
-            if b.level >= 5 { return "Raise the Keep first." }
-        } else if b.level >= game.keepLevel {
+        if name != "Keep" && b.level >= game.keepLevel {
             return "Raise the Keep first."
         }
         let cost = upgradeCost(b.level)
