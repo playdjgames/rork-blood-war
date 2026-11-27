@@ -949,6 +949,9 @@ final class GameStore: ObservableObject {
         // the time a random owned hold (when the player owns one), otherwise
         // the Keep. The camp's power (pick.power) is the raid's base strength
         // either way.
+        // Remember where the raid mustered so AI hold-raids can name the
+        // camp in the log (pick.name is overwritten with the hold's name).
+        let sourceName = pick.name
         if pick.aiIndex != nil, Int.random(in: 0..<2) == 0 {
             let owned = game.holds.indices.filter { game.holds[$0].owner == ownCode }
             if let target = owned.randomElement() {
@@ -1021,9 +1024,17 @@ final class GameStore: ObservableObject {
             game.holds[hi].wood -= wood
             game.holds[hi].stone -= stone
             game.holds[hi].iron -= iron
-            addLog("Raid (power \(comma(raidPower))) overran \(pick.name) — \(comma(food + wood + stone + iron)) supplies lost.")
+            if pick.aiIndex != nil {
+                addLog("Raid from \(sourceName) (power \(comma(raidPower))) overran \(game.holds[hi].name) — \(comma(food + wood + stone + iron)) supplies lost.")
+            } else {
+                addLog("Raid (power \(comma(raidPower))) overran \(pick.name) — \(comma(food + wood + stone + iron)) supplies lost.")
+            }
         } else {
-            addLog("Raid (power \(comma(raidPower))) was repelled at \(pick.name).")
+            if pick.aiIndex != nil {
+                addLog("Raid from \(sourceName) (power \(comma(raidPower))) was repelled at \(game.holds[hi].name).")
+            } else {
+                addLog("Raid (power \(comma(raidPower))) was repelled at \(pick.name).")
+            }
             // Counts toward the "defend10" expansion goal.
             defaults.set(defaults.integer(forKey: raidsRepelledKey) + 1, forKey: raidsRepelledKey)
         }
