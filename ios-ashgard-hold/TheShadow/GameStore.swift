@@ -929,6 +929,17 @@ final class GameStore: ObservableObject {
             roll -= c.weight
             if roll < 0 { pick = c; break }
         }
+        // A raid mustering at a Wastes Raiders camp picks its target: half
+        // the time a random owned hold (when the player owns one), otherwise
+        // the Keep. The camp's power (pick.power) is the raid's base strength
+        // either way.
+        if pick.aiIndex != nil, Int.random(in: 0..<2) == 0 {
+            let owned = game.holds.indices.filter { game.holds[$0].owner == ownCode }
+            if let target = owned.randomElement() {
+                pick.holdIndex = target
+                pick.name = game.holds[target].name
+            }
+        }
         guard let hi = pick.holdIndex else {
             // The Keep raid: it scales with the Keep's level, and is beaten
             // by troops and wall. A raid mustering at a Wastes Raiders camp
