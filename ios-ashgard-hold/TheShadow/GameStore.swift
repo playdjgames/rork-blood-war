@@ -605,10 +605,29 @@ final class GameStore: ObservableObject {
         400 + (abs(x - game.x) + abs(y - game.y)) * 40
     }
 
+    /// Resource plunder scales with the army's mix: each troop type carries
+    /// its own food and wood weight, averaged over the whole stack.
+    func troopResourceMultiplier(_ troops: TroopCounts) -> (food: Double, wood: Double) {
+        let total = max(1, troops.total)
+        let foot = Double(troops.footman) / Double(total)
+        let arch = Double(troops.archer) / Double(total)
+        let ride = Double(troops.rider) / Double(total)
+        let ram = Double(troops.ram) / Double(total)
+        // Exact multipliers (do not change these numbers):
+        // footman: food 1.2, wood 0.8
+        // archer: food 0.9, wood 1.1
+        // rider: food 1.0, wood 1.3
+        // ram: food 0.6, wood 1.6
+        let food = foot * 1.2 + arch * 0.9 + ride * 1.0 + ram * 0.6
+        let wood = foot * 0.8 + arch * 1.1 + ride * 1.3 + ram * 1.6
+        return (food, wood)
+    }
+
     /// Combat on arrival: strict-greater wins. The winner takes 0–5%
     /// casualties, the loser 15–25%, moved to wounded while beds remain and
     /// deleted beyond them. A won hold attack plunders 8% of the defender's
-    /// stores and takes the hold; a lost one still carries off 10%.
+    /// stores and takes the hold; a lost one still carries off 10%. Both
+    /// plunder shares scale with the marching army's troop mix.
     /// Returns the march with the wounded removed from the returning stack.
     private func resolveCombat(_ m: March, t: Double) -> March {
         let my = power(m.troops, heroName: m.heroName)
@@ -633,9 +652,11 @@ final class GameStore: ObservableObject {
         }
         if win, m.job == .attackHold, let h = holdRef,
            let hi = game.holds.firstIndex(where: { $0.id == h.id }) {
-            // The victor plunders 8% of the defender's stores.
-            let food = Int(floor(Double(game.holds[hi].food) * 0.08))
-            let wood = Int(floor(Double(game.holds[hi].wood) * 0.08))
+            // The victor plunders 8% of the defender's stores, scaled by
+            // the attacking army's troop mix.
+            let mult = troopResourceMultiplier(m.troops)
+            let food = Int(floor(Double(game.holds[hi].food) * 0.08 * mult.food))
+            let wood = Int(floor(Double(game.holds[hi].wood) * 0.08 * mult.wood))
             game.resources.food += food
             game.resources.wood += wood
             game.holds[hi].food -= food
@@ -655,9 +676,11 @@ final class GameStore: ObservableObject {
         }
         if !win, m.job == .attackHold, let h = holdRef,
            let hi = game.holds.firstIndex(where: { $0.id == h.id }) {
-            // Driven off, but the assault still carried off 10% of the hold's stores.
-            let food = Int(floor(Double(game.holds[hi].food) * 0.1))
-            let wood = Int(floor(Double(game.holds[hi].wood) * 0.1))
+            // Driven off, but the assault still carried off 10% of the
+            // hold's stores, scaled by the attacking army's troop mix.
+            let mult = troopResourceMultiplier(m.troops)
+            let food = Int(floor(Double(game.holds[hi].food) * 0.1 * mult.food))
+            let wood = Int(floor(Double(game.holds[hi].wood) * 0.1 * mult.wood))
             game.resources.food += food
             game.resources.wood += wood
             game.holds[hi].food -= food
