@@ -11,6 +11,7 @@
 import Combine
 import Foundation
 import SwiftUI
+import UserNotifications
 
 @MainActor
 final class GameStore: ObservableObject {
@@ -99,6 +100,34 @@ final class GameStore: ObservableObject {
     func inject(_ mutate: (inout SaveRecord) -> Void) {
         mutate(&game)
         save()
+    }
+
+    // MARK: - Local notifications
+
+    /// Set once notification permission is granted; every schedule guards on
+    /// it, so a denial silences everything without touching game logic.
+    private var notificationsAllowed = false
+    /// Set once the "daily reward ready" reminder is scheduled; reset on claim.
+    private var dailyNotificationScheduled = false
+
+    /// Asks once for notification permission (iOS re-answers instantly after
+    /// the first prompt).
+    func requestNotificationPermission() {
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) {
+            [weak self] granted, _ in
+            DispatchQueue.main.async { self?.notificationsAllowed = granted }
+        }
+    }
+
+    /// Schedules one local notification. Does nothing without permission.
+    func scheduleNotification(id: String, title: String, body: String, after seconds: Double) {
+        guard notificationsAllowed else { return }
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, seconds), repeats: false)
+        let request = UNNotificationRequest(identifier: id, content: content, trigger: trigger)
+        UNUserNotificationCenter.current().add(request)
     }
 
     // MARK: - New game
@@ -431,6 +460,12 @@ final class GameStore: ObservableObject {
         changed = resolveMarches(t) || changed
         changed = runIncomingCheck(t) || changed
         changed = resetDailyQuestsIfNeeded() || changed
+        // The daily reward just became claimable: remind an hour later.
+        if canClaimDaily(), !dailyNotificationScheduled {
+            dailyNotificationScheduled = true
+            scheduleNotification(id: "daily-reward", title: "Daily reward ready",
+                                 body: "Your daily reward is waiting.", after: 3600)
+        }
         if changed { save() }
     }
 
@@ -861,7 +896,10 @@ final class GameStore: ObservableObject {
             defaults.set(next, forKey: nextRaidKey)
         }
         guard t >= next else { return false }
-        defaults.set(t + Double.random(in: 90_000...300_000), forKey: nextRaidKey)
+        let raidAt = t + Double.random(in: 90_000...300_000)
+        defaults.set(raidAt, forKey: nextRaidKey)
+        scheduleNotification(id: "incoming-raid", title: "Incoming raid",
+                             body: "A raid is approaching.", after: (raidAt - t) / 1000)
         guard game.shieldUntil <= t else { return true }
         // Candidates with a slight preference for stronger targets. Raids
         // can also muster at a Wastes Raiders camp (aiIndex) and march on
@@ -1135,6 +1173,7 @@ final class GameStore: ObservableObject {
     /// Claims today's reward and advances the streak.
     func claimDaily() {
         guard !game.victory, canClaimDaily() else { return }
+        dailyNotificationScheduled = false
         game.dailyStreak = nextDailyStreak
         game.lastDailyClaimAt = now()
         let reward = Self.dailyReward(streak: game.dailyStreak)
@@ -1482,6 +1521,15 @@ final class GameStore: ObservableObject {
                           startAt: t, arrivesAt: t + travelTime(distance: distance, heroName: heroName),
                           state: "going")
         game.marches.append(march)
+        let jobBody: String
+        switch job {
+        case .gather: jobBody = "Your gatherers reached the node."
+        case .attack: jobBody = "Your attack reached the monster's lair."
+        case .attackHold: jobBody = "Your army reached the hold's walls."
+        case .scout: jobBody = "Your scouts reached their destination."
+        }
+        scheduleNotification(id: "march-\(id)", title: "March arrived", body: jobBody,
+                             after: (march.arrivesAt - t) / 1000)
         SoundPlayer.shared.playMarch()
         save()
         return nil
@@ -1744,6 +1792,7 @@ final class GameStore: ObservableObject {
     /// Signs in anonymously and starts the 4 s shared-state poll. Without
     /// Supabase keys in the build this does nothing and play stays local.
     func startOnline() {
+        requestNotificationPermission()
         guard sync == nil, let s = SupabaseSync.make(store: self) else { return }
         sync = s
         s.start()
