@@ -580,14 +580,13 @@ final class GameStore: ObservableObject {
         return changed
     }
 
-    /// Gather yield on work completion: 200 (240 with Gather lore) per troop,
-    /// capped at 2000 (2400 with lore), ×(1 + 0.10 × gather research level),
-    /// and at the tile's remaining amount.
+    /// Gather yield on work completion: 200 per troop, capped at 2000,
+    /// ×(1 + 0.10 × gather research level), and at the tile's remaining amount.
     private func applyGather(_ m: March) {
         guard let tile = tile(m.toX, m.toY), let resource = tile.type.resourceName,
               let remaining = tile.remaining, remaining > 0 else { return }
-        let perHead = game.research.gather ? 240 : 200
-        let cap = game.research.gather ? 2400 : 2000
+        let perHead = 200
+        let cap = 2000
         let base = min(m.troops.total * perHead, cap)
         let amount = min(Int((Double(base) * (1 + 0.10 * Double(game.research.gatherLevel))).rounded()), remaining)
         guard amount > 0 else { return }
