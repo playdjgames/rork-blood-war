@@ -184,14 +184,40 @@ enum ResearchField: String, Codable, CaseIterable {
     case hospital
 }
 
-/// Four booleans, JSON keys gather / train / march / hospital.
+/// Four booleans plus 5-level tracks, JSON keys gather / train / march /
+/// hospital (and gatherLevel / trainLevel / marchLevel / hospitalLevel).
+/// All new logic reads the level fields; the booleans are kept so old saves
+/// and old checks keep working.
 struct ResearchState: Codable, Equatable {
     var gather: Bool
     var train: Bool
     var march: Bool
     var hospital: Bool
 
+    // Level tracks, 0–5. Default 0 so old saves that only carry the
+    // booleans load with the tracks at zero.
+    var gatherLevel: Int = 0
+    var trainLevel: Int = 0
+    var marchLevel: Int = 0
+    var hospitalLevel: Int = 0
+
     static let allFalse = ResearchState(gather: false, train: false, march: false, hospital: false)
+}
+
+/// Levels are optional on decode: saves written before the tracks existed
+/// load with every level at 0.
+extension ResearchState {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        gather = try c.decode(Bool.self, forKey: .gather)
+        train = try c.decode(Bool.self, forKey: .train)
+        march = try c.decode(Bool.self, forKey: .march)
+        hospital = try c.decode(Bool.self, forKey: .hospital)
+        gatherLevel = try c.decodeIfPresent(Int.self, forKey: .gatherLevel) ?? 0
+        trainLevel = try c.decodeIfPresent(Int.self, forKey: .trainLevel) ?? 0
+        marchLevel = try c.decodeIfPresent(Int.self, forKey: .marchLevel) ?? 0
+        hospitalLevel = try c.decodeIfPresent(Int.self, forKey: .hospitalLevel) ?? 0
+    }
 }
 
 // MARK: - Heroes

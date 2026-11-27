@@ -37,14 +37,19 @@ private struct ResearchRow: View {
     let error: String?
     let onStudy: () -> Void
 
-    private var done: Bool {
+    private var level: Int {
         switch field {
-        case .gather: return store.game.research.gather
-        case .train: return store.game.research.train
-        case .march: return store.game.research.march
-        case .hospital: return store.game.research.hospital
+        case .gather: return store.game.research.gatherLevel
+        case .train: return store.game.research.trainLevel
+        case .march: return store.game.research.marchLevel
+        case .hospital: return store.game.research.hospitalLevel
         }
     }
+
+    private var done: Bool { level >= 5 }
+
+    /// Next level costs 500 × (currentLevel + 1) of each resource.
+    private var cost: Int { 500 * (level + 1) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -53,12 +58,12 @@ private struct ResearchRow: View {
                     Text(name)
                         .font(.system(size: 15, weight: .bold))
                         .foregroundColor(BW.text)
-                    Text("Cost 500 of each resource")
+                    Text("Level \(level)/5 — Cost \(store.comma(cost)) of each resource")
                         .font(.system(size: 11)).foregroundColor(BW.subtext)
                 }
                 Spacer()
                 if done {
-                    Text("Done")
+                    Text("Max")
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundColor(BW.subtext)
                         .frame(width: 92, height: 44)

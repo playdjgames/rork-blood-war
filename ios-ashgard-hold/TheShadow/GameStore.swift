@@ -213,7 +213,10 @@ final class GameStore: ObservableObject {
 
     var keepLevel: Int { game.keepLevel }
 
-    var beds: Int { totalLevel("Hospital") * 100 + (game.research.hospital ? 100 : 0) }
+    var beds: Int {
+        totalLevel("Hospital") * 100 + (game.research.hospital ? 100 : 0)
+            + game.research.hospitalLevel * 100
+    }
 
     var woundedTotal: Int { game.wounded.total }
 
@@ -324,11 +327,12 @@ final class GameStore: ObservableObject {
         return skill.multiplier(level: h.skillLevel)
     }
 
-    /// Travel time in ms: 2000 × manhattan distance, minimum 4 s, ×0.8 with Route maps,
+    /// Travel time in ms: 2000 × manhattan distance, minimum 4 s,
+    /// ×(1 − 0.08 × march research level),
     /// ×0.85 (−0.05 per skill level above 1) with a "march" hero.
     func travelTime(distance: Int, heroName: String? = nil) -> Double {
         var ms = max(4000, Double(distance) * 2000)
-        if game.research.march { ms *= 0.8 }
+        ms *= 1 - 0.08 * Double(game.research.marchLevel)
         ms *= skillMultiplier(.march, heroName: heroName)
         return ms.rounded()
     }
@@ -576,13 +580,15 @@ final class GameStore: ObservableObject {
     }
 
     /// Gather yield on work completion: 200 (240 with Gather lore) per troop,
-    /// capped at 2000 (2400 with lore) and at the tile's remaining amount.
+    /// capped at 2000 (2400 with lore), ×(1 + 0.10 × gather research level),
+    /// and at the tile's remaining amount.
     private func applyGather(_ m: March) {
         guard let tile = tile(m.toX, m.toY), let resource = tile.type.resourceName,
               let remaining = tile.remaining, remaining > 0 else { return }
         let perHead = game.research.gather ? 240 : 200
         let cap = game.research.gather ? 2400 : 2000
-        let amount = min(m.troops.total * perHead, cap, remaining)
+        let base = min(m.troops.total * perHead, cap)
+        let amount = min(Int((Double(base) * (1 + 0.10 * Double(game.research.gatherLevel))).rounded()), remaining)
         guard amount > 0 else { return }
         if let i = game.mapTiles.firstIndex(where: { $0.x == m.toX && $0.y == m.toY }) {
             game.mapTiles[i].remaining = remaining - amount
@@ -1189,7 +1195,7 @@ final class GameStore: ObservableObject {
         game.resources.wood -= spec.wood * count
         game.resources.stone -= spec.stone * count
         game.resources.iron -= spec.iron * count
-        let perHead = game.research.train ? spec.seconds * 0.8 : spec.seconds
+        let perHead = spec.seconds * (1 - 0.08 * Double(game.research.trainLevel))
         game.training.append(TrainingRecord(type: type, count: count,
                                             finishAt: now() + perHead * 1_000 * Double(count),
                                             kind: .train))
@@ -1224,27 +1230,38 @@ final class GameStore: ObservableObject {
     func study(_ field: ResearchField) -> String? {
         guard !game.victory else { return "Game over." }
         guard level("Academy") >= 1 else { return nil }
-        let already: Bool
+        let current: Int
         switch field {
-        case .gather: already = game.research.gather
-        case .train: already = game.research.train
-        case .march: already = game.research.march
-        case .hospital: already = game.research.hospital
+        case .gather: current = game.research.gatherLevel
+        case .train: current = game.research.trainLevel
+        case .march: current = game.research.marchLevel
+        case .hospital: current = game.research.hospitalLevel
         }
-        guard !already else { return nil }
+        // Every track caps at level 5.
+        guard current < 5 else { return "Max" }
+        // The next level costs 500 × (currentLevel + 1) of each resource.
+        let cost = 500 * (current + 1)
         for resource in ["food", "wood", "stone", "iron", "gold"] {
-            if game.resources.value(resource) < 500 {
-                return "Need \(comma(500 - game.resources.value(resource))) more \(resource)."
+            if game.resources.value(resource) < cost {
+                return "Need \(comma(cost - game.resources.value(resource))) more \(resource)."
             }
         }
         for resource in ["food", "wood", "stone", "iron", "gold"] {
-            game.resources.subtract(resource, 500)
+            game.resources.subtract(resource, cost)
         }
         switch field {
-        case .gather: game.research.gather = true
-        case .train: game.research.train = true
-        case .march: game.research.march = true
-        case .hospital: game.research.hospital = true
+        case .gather:
+            game.research.gatherLevel += 1
+            game.research.gather = true
+        case .train:
+            game.research.trainLevel += 1
+            game.research.train = true
+        case .march:
+            game.research.marchLevel += 1
+            game.research.march = true
+        case .hospital:
+            game.research.hospitalLevel += 1
+            game.research.hospital = true
         }
         save()
         return nil
