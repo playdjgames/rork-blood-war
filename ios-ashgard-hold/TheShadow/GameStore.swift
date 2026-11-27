@@ -743,9 +743,11 @@ final class GameStore: ObservableObject {
             if roll < 0 { pick = c; break }
         }
         guard let hi = pick.holdIndex else {
-            // The Keep raid: power 800, beaten by troops and wall.
+            // The Keep raid: it scales with the Keep's level, and is beaten
+            // by troops and wall.
+            let keepRaidPower = 400 + (game.keepLevel * 80)
             let defense = Self.power(game.troops, heroLevel: 0) + level("Wall") * 50
-            let win = 800 <= defense
+            let win = keepRaidPower <= defense
             // Casualties: 0–5% holding the wall, 15–25% when it falls.
             let pct = win ? Int.random(in: 0...5) : Int.random(in: 15...25)
             if win {
