@@ -24,6 +24,8 @@ final class GameStore: ObservableObject {
     @Published var syncBusy = false
     @Published var syncError: String?
     @Published var pendingSyncCount = 0
+    /// The latest combat result, shown floating over its map tile.
+    @Published var combatFlash: CombatFlash?
     /// The online layer; nil until `startOnline()` (tests never start it).
     private(set) var sync: SupabaseSync?
 
@@ -590,8 +592,10 @@ final class GameStore: ObservableObject {
         400 + (abs(x - game.x) + abs(y - game.y)) * 40
     }
 
-    /// Combat on arrival: strict-greater wins. Wounds 5% of the sent stack
-    /// (rounded up), moved to wounded while beds remain; the rest is deleted.
+    /// Combat on arrival: strict-greater wins. The winner takes 0–5%
+    /// casualties, the loser 15–25%, moved to wounded while beds remain and
+    /// deleted beyond them. A won hold attack plunders 8% of the defender's
+    /// stores and takes the hold; a lost one still carries off 10%.
     /// Returns the march with the wounded removed from the returning stack.
     private func resolveCombat(_ m: March, t: Double) -> March {
         let my = power(m.troops, heroName: m.heroName)
@@ -610,13 +614,15 @@ final class GameStore: ObservableObject {
             addLog("\(h.name) is shielded — the march turned back.")
         }
         SoundPlayer.shared.playCombat()
+        let pct = win ? Int.random(in: 0...5) : Int.random(in: 15...25)
         if win, m.job == .attack {
             defeatMonster(m)
         }
         if win, m.job == .attackHold, let h = holdRef,
            let hi = game.holds.firstIndex(where: { $0.id == h.id }) {
-            let food = Int(floor(Double(game.holds[hi].food) * 0.1))
-            let wood = Int(floor(Double(game.holds[hi].wood) * 0.1))
+            // The victor plunders 8% of the defender's stores.
+            let food = Int(floor(Double(game.holds[hi].food) * 0.08))
+            let wood = Int(floor(Double(game.holds[hi].wood) * 0.08))
             game.resources.food += food
             game.resources.wood += wood
             game.holds[hi].food -= food
@@ -634,7 +640,22 @@ final class GameStore: ObservableObject {
                 addLog("Victory — \(newOwner) controls 5 holds.")
             }
         }
-        let woundedOut = applyWounds(m.troops)
+        if !win, m.job == .attackHold, let h = holdRef,
+           let hi = game.holds.firstIndex(where: { $0.id == h.id }) {
+            // Driven off, but the assault still carried off 10% of the hold's stores.
+            let food = Int(floor(Double(game.holds[hi].food) * 0.1))
+            let wood = Int(floor(Double(game.holds[hi].wood) * 0.1))
+            game.resources.food += food
+            game.resources.wood += wood
+            game.holds[hi].food -= food
+            game.holds[hi].wood -= wood
+            if food + wood > 0 {
+                addLog("Driven off \(game.holds[hi].name) — carried off \(comma(food + wood)) supplies.")
+            }
+        }
+        combatFlash = CombatFlash(text: "\(win ? "Victory" : "Defeat") – \(pct)% casualties",
+                                  x: m.toX, y: m.toY)
+        let woundedOut = applyWounds(m.troops, fraction: Double(pct) / 100)
         var out = m
         out.troops.subtract(woundedOut)
         return out
@@ -661,17 +682,17 @@ final class GameStore: ObservableObject {
         }
     }
 
-    /// Wounds 5% of each troop type (rounded up) while beds remain; extras die.
-    /// Returns the counts that actually reached the beds.
+    /// Wounds the given share of each troop type (rounded up) while beds
+    /// remain; extras die. Returns the counts that actually reached the beds.
     @discardableResult
-    private func applyWounds(_ troops: TroopCounts) -> TroopCounts {
+    private func applyWounds(_ troops: TroopCounts, fraction: Double) -> TroopCounts {
         var room = beds - woundedTotal
         var died = 0
         var movedTotal = TroopCounts.zero
         for type in Self.troopTypes {
             let n = troops.value(type)
             guard n > 0 else { continue }
-            let hurt = Int(ceil(Double(n) * 0.05))
+            let hurt = Int(ceil(Double(n) * fraction))
             let moved = min(hurt, max(0, room))
             game.wounded.add(type, moved)
             movedTotal.add(type, moved)
@@ -689,12 +710,18 @@ final class GameStore: ObservableObject {
         defaults.set(t, forKey: lastIncomingKey)
         guard game.shieldUntil <= t else { return true }
         let defense = Self.power(game.troops, heroLevel: 0) + level("Wall") * 50
-        if 800 > defense {
-            // Wound 5% of the idle troops: they move out of idle into beds.
+        let win = 800 <= defense
+        // Casualties: 0–5% holding the wall, 15–25% when it falls.
+        let pct = win ? Int.random(in: 0...5) : Int.random(in: 15...25)
+        if win {
+            addLog("Held the wall")
+        } else {
+            // Wound the raid's share of the idle troops: they move out of
+            // idle into beds.
             var hurt = TroopCounts.zero
             for type in Self.troopTypes {
                 let n = game.troops.value(type)
-                if n > 0 { hurt.add(type, Int(ceil(Double(n) * 0.05))) }
+                if n > 0 { hurt.add(type, Int(ceil(Double(n) * Double(pct) / 100))) }
             }
             for type in Self.troopTypes {
                 let n = hurt.value(type)
@@ -717,9 +744,9 @@ final class GameStore: ObservableObject {
                 addLog("Raiders plundered \(plundered.joined(separator: ", ")).")
             }
             addLog("Hold 1 hit the Keep")
-        } else {
-            addLog("Held the wall")
         }
+        combatFlash = CombatFlash(text: "\(win ? "Victory" : "Defeat") – \(pct)% casualties",
+                                  x: game.x, y: game.y)
         return true
     }
 

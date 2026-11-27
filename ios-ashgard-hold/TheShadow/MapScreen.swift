@@ -18,7 +18,7 @@ struct MapScreen: View {
 
     var body: some View {
         GeometryReader { geo in
-            MapScroller(tiles: store.game.mapTiles) { tile in
+            MapScroller(tiles: store.game.mapTiles, flash: store.combatFlash) { tile in
                 selectedTile = tile
             }
             .overlay(alignment: .bottomTrailing) {
@@ -38,6 +38,13 @@ struct MapScreen: View {
             }
         }
         .bwScreen()
+        .animation(.easeIn(duration: 0.2), value: store.combatFlash)
+        // The combat result floats over its tile for a moment, then fades.
+        .task(id: store.combatFlash?.id) {
+            guard store.combatFlash != nil else { return }
+            try? await Task.sleep(nanoseconds: 3_500_000_000)
+            withAnimation(.easeOut(duration: 0.3)) { store.combatFlash = nil }
+        }
         .sheet(item: $selectedTile) { tile in
             TileSheet(tile: tile)
                 .presentationDetents([.height(320)])
@@ -55,6 +62,7 @@ struct MapScreen: View {
 /// never scroll past the edge. Starts centered on the player's castle.
 private struct MapScroller: View {
     let tiles: [MapTile]
+    var flash: CombatFlash?
     let onTap: (MapTile) -> Void
 
     @State private var offset: CGSize = .zero
@@ -78,6 +86,19 @@ private struct MapScroller: View {
                 }
                 .frame(width: contentSize, height: contentSize, alignment: .topLeading)
                 .offset(x: offset.width, y: offset.height)
+                // The combat result floats over the tile it was fought on,
+                // scrolling with the map.
+                if let f = flash {
+                    Text(f.text)
+                        .font(.system(size: 14, weight: .heavy))
+                        .foregroundColor(BW.text)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(Capsule().fill(Color.black.opacity(0.78)))
+                        .overlay(Capsule().strokeBorder(BW.stroke, lineWidth: 1))
+                        .position(x: CGFloat(f.x) * 72 + 36 + offset.width,
+                                  y: CGFloat(f.y) * 72 + 36 + offset.height)
+                }
             }
             .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
             .clipped()

@@ -149,6 +149,15 @@ enum MarchJob: String, Codable {
     case scout
 }
 
+/// One floating combat result over the map: "Victory – 3% casualties".
+/// Transient — shown on the map, never saved.
+struct CombatFlash: Equatable, Identifiable {
+    let id = UUID()
+    let text: String
+    let x: Int
+    let y: Int
+}
+
 /// One march. JSON keys are exactly {id, fromX, fromY, toX, toY, job, troops,
 /// heroName, startAt, arrivesAt, state}. state: going | working | returning.
 struct March: Codable, Equatable, Identifiable {
