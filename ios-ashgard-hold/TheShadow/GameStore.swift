@@ -1579,14 +1579,25 @@ final class GameStore: ObservableObject {
     /// Marches on another player's hold (online only). Re-uses the standard
     /// attack-hold march; resolveCombat already resolves .attackHold on
     /// arrival, winner takes the hold, the loser still carries off supplies.
+    /// A hold that is not in the local array (a remote player's) is attacked
+    /// at the supplied coordinates.
     @discardableResult
     func attackPlayerHold(targetOwner: String, holdName: String,
+                          x: Int, y: Int,
                           troops: TroopCounts, heroName: String?) -> String? {
         guard sync != nil else { return "Online only." }
-        guard let hold = game.holds.first(where: { $0.name == holdName && $0.owner == targetOwner }) else {
-            return "Hold not found or not owned by that player."
+        // If the hold is already local, use it; otherwise trust the supplied
+        // coordinates.
+        let destX: Int
+        let destY: Int
+        if let local = game.holds.first(where: { $0.name == holdName && $0.owner == targetOwner }) {
+            destX = local.x
+            destY = local.y
+        } else {
+            destX = x
+            destY = y
         }
-        let error = sendMarch(toX: hold.x, toY: hold.y, job: .attackHold,
+        let error = sendMarch(toX: destX, toY: destY, job: .attackHold,
                               troops: troops, heroName: heroName)
         guard error == nil else { return error }
         addLog("Marching on \(targetOwner)'s \(holdName).")
