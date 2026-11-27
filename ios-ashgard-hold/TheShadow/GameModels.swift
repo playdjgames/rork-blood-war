@@ -478,6 +478,8 @@ struct SaveRecord: Codable, Equatable {
     var expansionGoalsCompleted: Int = 0
     /// Which expansion goals are claimed, by id.
     var expansionGoalsClaimed: [String: Bool] = [:]
+    /// The player chose to keep playing after the 5-hold victory overlay.
+    var continuedAfterVictory: Bool = false
 }
 
 /// Saves written before victory existed load with victory false.
@@ -513,5 +515,6 @@ extension SaveRecord {
         questsResetAt = try c.decodeIfPresent(Double.self, forKey: .questsResetAt) ?? 0
         expansionGoalsCompleted = try c.decodeIfPresent(Int.self, forKey: .expansionGoalsCompleted) ?? 0
         expansionGoalsClaimed = try c.decodeIfPresent([String: Bool].self, forKey: .expansionGoalsClaimed) ?? [:]
+        continuedAfterVictory = try c.decodeIfPresent(Bool.self, forKey: .continuedAfterVictory) ?? false
     }
 }

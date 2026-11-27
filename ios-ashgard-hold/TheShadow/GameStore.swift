@@ -174,6 +174,13 @@ final class GameStore: ObservableObject {
         )
     }
 
+    /// Marks that the player chose to keep playing after the 5-hold victory:
+    /// the victory flag stays true, but the overlay no longer blocks play.
+    func continueAfterVictory() {
+        game.continuedAfterVictory = true
+        save()
+    }
+
     // MARK: - Save / load
 
     /// Writes the save file. Called after every change.

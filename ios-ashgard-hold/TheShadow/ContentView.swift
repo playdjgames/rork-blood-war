@@ -37,7 +37,7 @@ struct ContentView: View {
                      badgeTab: store.canClaimDaily() ? .daily : nil)
         }
         .overlay {
-            if store.game.victory {
+            if store.game.victory, !store.game.continuedAfterVictory {
                 VictoryOverlay()
             }
             if tutorial.isActive {
@@ -62,7 +62,8 @@ struct ContentView: View {
     }
 }
 
-/// Full-screen victory: the winner and every hold's owner. No buttons, no dismiss.
+/// Full-screen victory: the winner and every hold's owner. "Continue Playing"
+/// lets the player keep going with the victory flag still set.
 struct VictoryOverlay: View {
     @EnvironmentObject var store: GameStore
 
@@ -91,6 +92,11 @@ struct VictoryOverlay: View {
                     .font(.system(size: 14, weight: .medium))
                     .foregroundColor(.orange)
                     .padding(.top, 12)
+                SlateButtonSmall(title: "Continue Playing",
+                                 disabled: false) {
+                    store.continueAfterVictory()
+                }
+                .padding(.top, 8)
             }
             .padding(24)
         }
