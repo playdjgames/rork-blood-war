@@ -245,6 +245,12 @@ final class GameStore: ObservableObject {
 
     // MARK: - Derived values
 
+    /// Actions only block while the victory overlay is still up: once the
+    /// player has continued, play goes on with the victory flag still true.
+    var actionsBlocked: Bool {
+        game.victory && !game.continuedAfterVictory
+    }
+
     func building(_ name: String, plot: Int?) -> Building? {
         game.buildings.first { $0.name == name && $0.plot == plot }
     }
@@ -510,7 +516,7 @@ final class GameStore: ObservableObject {
 
     /// Moves one lot's pending stock into the vault, silently.
     private func collectOne(_ name: String, plot: Int?) -> Int {
-        guard !game.victory else { return 0 }
+        guard !actionsBlocked else { return 0 }
         guard let i = game.buildings.firstIndex(where: { $0.name == name && $0.plot == plot }),
               let pending = game.buildings[i].pending, pending > 0 else { return 0 }
         let resource = Self.plotResource[name] ?? ""
@@ -524,7 +530,7 @@ final class GameStore: ObservableObject {
     /// Collects every plot lot at once. Returns the total collected.
     @discardableResult
     func collectAll() -> Int {
-        guard !game.victory else { return 0 }
+        guard !actionsBlocked else { return 0 }
         var total = 0
         for i in game.buildings.indices where game.buildings[i].pending != nil {
             total += collectOne(game.buildings[i].name, plot: game.buildings[i].plot)
@@ -1080,7 +1086,7 @@ final class GameStore: ObservableObject {
     /// Pass `plot` for an outside plot instance.
     @discardableResult
     func upgrade(_ name: String, plot: Int? = nil) -> String? {
-        guard !game.victory else { return "Game over." }
+        guard !actionsBlocked else { return "Game over." }
         let t = now()
         guard game.upgrade == nil else { return "Busy" }
         guard let b = building(name, plot: plot) else { return nil }
@@ -1110,7 +1116,7 @@ final class GameStore: ObservableObject {
     /// takes 30 s. Returns a red error line, or nil on success.
     @discardableResult
     func build(_ name: String, onPlot plot: Int) -> String? {
-        guard !game.victory else { return "Game over." }
+        guard !actionsBlocked else { return "Game over." }
         guard Self.plotBuildings[name] != nil else {
             return "Only farms, mills, mines, training grounds and medic tents stand on plots."
         }
@@ -1172,7 +1178,7 @@ final class GameStore: ObservableObject {
 
     /// Claims today's reward and advances the streak.
     func claimDaily() {
-        guard !game.victory, canClaimDaily() else { return }
+        guard !actionsBlocked, canClaimDaily() else { return }
         dailyNotificationScheduled = false
         game.dailyStreak = nextDailyStreak
         game.lastDailyClaimAt = now()
@@ -1242,7 +1248,7 @@ final class GameStore: ObservableObject {
     /// Pays out a finished quest once per reset. Unfinished or already
     /// claimed quests do nothing.
     func claimQuest(_ id: String) {
-        guard !game.victory, !isQuestClaimed(id), isQuestComplete(id),
+        guard !actionsBlocked, !isQuestClaimed(id), isQuestComplete(id),
               let quest = Self.dailyQuests.first(where: { $0.id == id }) else { return }
         game.dailyQuestsClaimed[id] = true
         for resource in ["food", "wood", "stone", "iron", "gold"] {
@@ -1267,7 +1273,7 @@ final class GameStore: ObservableObject {
     /// Cuts one hour off the running upgrade. Returns a red error line or nil.
     @discardableResult
     func useSpeedUp() -> String? {
-        guard !game.victory else { return "Game over." }
+        guard !actionsBlocked else { return "Game over." }
         guard var up = game.upgrade else { return "No upgrade running." }
         up.finishAt = max(now(), up.finishAt - 3_600_000)
         game.upgrade = up
@@ -1279,7 +1285,7 @@ final class GameStore: ObservableObject {
     /// Finishes the running upgrade immediately (paid power-up).
     @discardableResult
     func finishUpgradeNow() -> String? {
-        guard !game.victory else { return "Game over." }
+        guard !actionsBlocked else { return "Game over." }
         guard let up = game.upgrade else { return "No upgrade running." }
         if let i = game.buildings.firstIndex(where: { $0.name == up.buildingName && $0.plot == up.plot }) {
             game.buildings[i].level += 1
@@ -1329,7 +1335,7 @@ final class GameStore: ObservableObject {
     /// Credits exactly the missing materials for the next upgrade (paid fill).
     @discardableResult
     func grantUpgradeGap(_ name: String, plot: Int? = nil) -> String? {
-        guard !game.victory else { return "Game over." }
+        guard !actionsBlocked else { return "Game over." }
         guard let missing = upgradeShortfall(name, plot: plot) else { return "Nothing missing." }
         for resource in ["food", "wood", "stone", "iron"] where missing.value(resource) > 0 {
             game.resources.add(resource, missing.value(resource))
@@ -1371,7 +1377,7 @@ final class GameStore: ObservableObject {
     /// Trains `count` of a type into the single queue. Returns a red error line or nil.
     @discardableResult
     func train(_ type: String, count: Int) -> String? {
-        guard !game.victory else { return "Game over." }
+        guard !actionsBlocked else { return "Game over." }
         guard count > 0 else { return nil }
         guard let spec = Self.troopSpecs[type] else { return nil }
         guard level(spec.building) >= 1 else { return nil }
@@ -1393,7 +1399,7 @@ final class GameStore: ObservableObject {
     /// Heals `count` wounded of a type (half cost, 3 s each, shared queue).
     @discardableResult
     func heal(_ type: String, count: Int) -> String? {
-        guard !game.victory else { return "Game over." }
+        guard !actionsBlocked else { return "Game over." }
         guard count > 0 else { return nil }
         guard game.wounded.value(type) >= count else { return nil }
         guard game.training.isEmpty else { return "Busy" }
@@ -1414,7 +1420,7 @@ final class GameStore: ObservableObject {
 
     @discardableResult
     func study(_ field: ResearchField) -> String? {
-        guard !game.victory else { return "Game over." }
+        guard !actionsBlocked else { return "Game over." }
         guard level("Academy") >= 1 else { return nil }
         let current: Int
         switch field {
@@ -1459,7 +1465,7 @@ final class GameStore: ObservableObject {
 
     @discardableResult
     func levelUp(hero name: String) -> String? {
-        guard !game.victory else { return "Game over." }
+        guard !actionsBlocked else { return "Game over." }
         guard let i = game.heroes.firstIndex(where: { $0.name == name }) else { return nil }
         guard game.heroes[i].level < 5 else { return "Max" }
         guard game.heroes[i].assignedMarchId == nil else { return nil }
@@ -1479,7 +1485,7 @@ final class GameStore: ObservableObject {
     /// can't train. Returns a red error line, or nil on success.
     @discardableResult
     func levelUpSkill(hero name: String) -> String? {
-        guard !game.victory else { return "Game over." }
+        guard !actionsBlocked else { return "Game over." }
         guard let i = game.heroes.firstIndex(where: { $0.name == name }) else { return nil }
         guard game.heroes[i].skillLevel < HeroSkill.maxLevel else { return "Max" }
         guard game.heroes[i].assignedMarchId == nil else { return "\(name) is on a march." }
@@ -1500,7 +1506,7 @@ final class GameStore: ObservableObject {
     @discardableResult
     func sendMarch(toX: Int, toY: Int, job: MarchJob,
                    troops: TroopCounts, heroName: String?) -> String? {
-        guard !game.victory else { return "Game over." }
+        guard !actionsBlocked else { return "Game over." }
         let t = now()
         guard game.marches.count < 3 else { return "Marches allowed: 3" }
         guard troops.footman <= game.troops.footman,
@@ -1538,7 +1544,7 @@ final class GameStore: ObservableObject {
     /// Scout: no troops, no hero, logs on arrival and returns.
     @discardableResult
     func scout(x: Int, y: Int) -> String? {
-        guard !game.victory else { return "Game over." }
+        guard !actionsBlocked else { return "Game over." }
         guard game.marches.count < 3 else { return "Marches allowed: 3" }
         return sendMarch(toX: x, toY: y, job: .scout, troops: .zero, heroName: nil)
     }
@@ -1569,13 +1575,13 @@ final class GameStore: ObservableObject {
     // MARK: - Shield
 
     func raiseShield() {
-        guard !game.victory else { return }
+        guard !actionsBlocked else { return }
         game.shieldUntil = now() + 900_000
         save()
     }
 
     func dropShield() {
-        guard !game.victory else { return }
+        guard !actionsBlocked else { return }
         game.shieldUntil = 0
         save()
     }
@@ -1597,7 +1603,7 @@ final class GameStore: ObservableObject {
     /// Creates an alliance with a 5-letter code. Returns a red error line or nil.
     @discardableResult
     func createAlliance(name: String) -> String? {
-        guard !game.victory else { return "Game over." }
+        guard !actionsBlocked else { return "Game over." }
         let trimmed = name.trimmingCharacters(in: .whitespaces)
         guard trimmed.count >= 3, trimmed.count <= 16, trimmed.allSatisfy({ $0.isLetter }) else {
             return "3 to 16 letters"
@@ -1619,7 +1625,7 @@ final class GameStore: ObservableObject {
     /// owner and only member. Returns a red error line or nil.
     @discardableResult
     func createAlliance(name: String, code: String) -> String? {
-        guard !game.victory else { return "Game over." }
+        guard !actionsBlocked else { return "Game over." }
         guard game.alliance == nil else { return nil }
         let trimmed = name.trimmingCharacters(in: .whitespaces)
         guard trimmed.count >= 3, trimmed.count <= 16, trimmed.allSatisfy({ $0.isLetter }) else {
@@ -1666,7 +1672,7 @@ final class GameStore: ObservableObject {
     /// created on this device work.
     @discardableResult
     func joinAlliance(code: String) -> String? {
-        guard !game.victory else { return "Game over." }
+        guard !actionsBlocked else { return "Game over." }
         guard game.alliance == nil else { return nil }
         if let sync {
             let tag = code.trimmingCharacters(in: .whitespaces).uppercased()
@@ -1704,7 +1710,7 @@ final class GameStore: ObservableObject {
     }
 
     func post(_ text: String) {
-        guard !game.victory else { return }
+        guard !actionsBlocked else { return }
         guard var a = game.alliance, !text.trimmingCharacters(in: .whitespaces).isEmpty else { return }
         let clean = text.trimmingCharacters(in: .whitespaces)
         a.board.append(AlliancePost(at: now(), author: game.playerName, text: clean,
@@ -1745,7 +1751,7 @@ final class GameStore: ObservableObject {
     }
 
     func removeMember(_ name: String) {
-        guard !game.victory else { return }
+        guard !actionsBlocked else { return }
         guard var a = game.alliance, a.owner == game.playerName, name != a.owner else { return }
         a.members.removeAll { $0 == name }
         game.alliance = a
