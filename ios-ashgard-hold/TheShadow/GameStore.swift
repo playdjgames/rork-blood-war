@@ -784,14 +784,19 @@ final class GameStore: ObservableObject {
                                       x: game.x, y: game.y)
             return true
         }
-        // A hold raid: raid power is the garrison's 1.1–1.4×, so it always
-        // overruns the walls and carries off 10% of the hold's stores.
+        // A hold raid: raid power is the garrison's 1.1–1.4×. A raid stronger
+        // than the hold overruns the walls and carries off 10% of its stores;
+        // a weaker one is repelled and takes nothing.
         let raidPower = Int((Double(pick.power) * Double.random(in: 1.1...1.4)).rounded())
-        let food = Int(floor(Double(game.holds[hi].food) * 0.1))
-        let wood = Int(floor(Double(game.holds[hi].wood) * 0.1))
-        game.holds[hi].food -= food
-        game.holds[hi].wood -= wood
-        addLog("Raid (power \(comma(raidPower))) overran \(pick.name) — \(comma(food + wood)) supplies lost.")
+        if raidPower > game.holds[hi].power {
+            let food = Int(floor(Double(game.holds[hi].food) * 0.1))
+            let wood = Int(floor(Double(game.holds[hi].wood) * 0.1))
+            game.holds[hi].food -= food
+            game.holds[hi].wood -= wood
+            addLog("Raid (power \(comma(raidPower))) overran \(pick.name) — \(comma(food + wood)) supplies lost.")
+        } else {
+            addLog("Raid (power \(comma(raidPower))) was repelled at \(pick.name).")
+        }
         return true
     }
 
