@@ -57,6 +57,7 @@ final class GameStore: ObservableObject {
     private let defaults: UserDefaults
     private let lastProductionKey = "bw.lastProductionAt"
     private let lastIncomingKey = "bw.lastIncomingAt"
+    private let nextRaidKey = "bw.nextRaidAt"
     private let registryKey = "bw.allianceRegistry"
 
     /// Milliseconds since 1970. Injectable so tests can drive the clock.
@@ -224,6 +225,12 @@ final class GameStore: ObservableObject {
 
     func hold(at x: Int, y: Int) -> Hold? {
         game.holds.first { $0.x == x && $0.y == y }
+    }
+
+    /// Expected incoming raid strength against a hold of this power —
+    /// 1.1× to 1.4× its garrison.
+    func raidPowerRange(_ power: Int) -> (low: Int, high: Int) {
+        (Int((Double(power) * 1.1).rounded()), Int((Double(power) * 1.4).rounded()))
     }
 
     func hero(_ name: String) -> Hero? {
@@ -703,50 +710,88 @@ final class GameStore: ObservableObject {
         return movedTotal
     }
 
-    /// Every 180 s, if unshielded, Hold 1 attacks with power 800.
+    /// Raid clock: the next raid lands 90–300 s after the last one. It hits
+    /// the Keep or any hold the player (or their alliance) owns — stronger
+    /// holds are chosen slightly more often. A hold's raid power is its own
+    /// garrison strength × 1.1–1.4, so it overruns the walls and carries off
+    /// 10% of the hold's stores. The Keep raid is beaten by troops and wall.
     private func runIncomingCheck(_ t: Double) -> Bool {
-        let last = defaults.double(forKey: lastIncomingKey)
-        guard t - last >= 180_000 else { return false }
-        defaults.set(t, forKey: lastIncomingKey)
-        guard game.shieldUntil <= t else { return true }
-        let defense = Self.power(game.troops, heroLevel: 0) + level("Wall") * 50
-        let win = 800 <= defense
-        // Casualties: 0–5% holding the wall, 15–25% when it falls.
-        let pct = win ? Int.random(in: 0...5) : Int.random(in: 15...25)
-        if win {
-            addLog("Held the wall")
-        } else {
-            // Wound the raid's share of the idle troops: they move out of
-            // idle into beds.
-            var hurt = TroopCounts.zero
-            for type in Self.troopTypes {
-                let n = game.troops.value(type)
-                if n > 0 { hurt.add(type, Int(ceil(Double(n) * Double(pct) / 100))) }
-            }
-            for type in Self.troopTypes {
-                let n = hurt.value(type)
-                if n > 0 { game.troops.subtract(type, n) }
-            }
-            applyWoundsFromIdle(hurt)
-            // Raiders take 10% of each material, but never below the
-            // Vault-protected floor (Vault level × 500).
-            let floor = level("Vault") * 500
-            var plundered: [String] = []
-            for resource in ["food", "wood", "stone", "iron"] {
-                let pile = game.resources.value(resource)
-                let loot = min(max(0, pile - floor), pile / 10)
-                if loot > 0 {
-                    game.resources.subtract(resource, loot)
-                    plundered.append("\(comma(loot)) \(resource)")
-                }
-            }
-            if !plundered.isEmpty {
-                addLog("Raiders plundered \(plundered.joined(separator: ", ")).")
-            }
-            addLog("Hold 1 hit the Keep")
+        var next = defaults.double(forKey: nextRaidKey)
+        if next == 0 {
+            // First run on an old save: continue the old fixed-3-minute clock.
+            next = max(defaults.double(forKey: lastIncomingKey), t - 300_000)
+                + Double.random(in: 90_000...300_000)
+            defaults.set(next, forKey: nextRaidKey)
         }
-        combatFlash = CombatFlash(text: "\(win ? "Victory" : "Defeat") – \(pct)% casualties",
-                                  x: game.x, y: game.y)
+        guard t >= next else { return false }
+        defaults.set(t + Double.random(in: 90_000...300_000), forKey: nextRaidKey)
+        guard game.shieldUntil <= t else { return true }
+        // Candidates with a slight preference for stronger targets.
+        var candidates: [(name: String, holdIndex: Int?, power: Int, weight: Double)] = [
+            (name: "the Keep", holdIndex: nil, power: 800, weight: 1)
+        ]
+        let ownCode = game.alliance?.code ?? game.playerName
+        for (i, h) in game.holds.enumerated() where h.owner == ownCode {
+            candidates.append((name: h.name, holdIndex: i, power: h.power,
+                               weight: 1 + Double(h.power) / 2000))
+        }
+        let total = candidates.reduce(0) { $0 + $1.weight }
+        var roll = Double.random(in: 0..<total)
+        var pick = candidates[candidates.count - 1]
+        for c in candidates {
+            roll -= c.weight
+            if roll < 0 { pick = c; break }
+        }
+        guard let hi = pick.holdIndex else {
+            // The Keep raid: power 800, beaten by troops and wall.
+            let defense = Self.power(game.troops, heroLevel: 0) + level("Wall") * 50
+            let win = 800 <= defense
+            // Casualties: 0–5% holding the wall, 15–25% when it falls.
+            let pct = win ? Int.random(in: 0...5) : Int.random(in: 15...25)
+            if win {
+                addLog("Held the wall")
+            } else {
+                // Wound the raid's share of the idle troops: they move out of
+                // idle into beds.
+                var hurt = TroopCounts.zero
+                for type in Self.troopTypes {
+                    let n = game.troops.value(type)
+                    if n > 0 { hurt.add(type, Int(ceil(Double(n) * Double(pct) / 100))) }
+                }
+                for type in Self.troopTypes {
+                    let n = hurt.value(type)
+                    if n > 0 { game.troops.subtract(type, n) }
+                }
+                applyWoundsFromIdle(hurt)
+                // Raiders take 10% of each material, but never below the
+                // Vault-protected floor (Vault level × 500).
+                let floor = level("Vault") * 500
+                var plundered: [String] = []
+                for resource in ["food", "wood", "stone", "iron"] {
+                    let pile = game.resources.value(resource)
+                    let loot = min(max(0, pile - floor), pile / 10)
+                    if loot > 0 {
+                        game.resources.subtract(resource, loot)
+                        plundered.append("\(comma(loot)) \(resource)")
+                    }
+                }
+                if !plundered.isEmpty {
+                    addLog("Raiders plundered \(plundered.joined(separator: ", ")).")
+                }
+                addLog("Hold 1 hit the Keep")
+            }
+            combatFlash = CombatFlash(text: "\(win ? "Victory" : "Defeat") – \(pct)% casualties",
+                                      x: game.x, y: game.y)
+            return true
+        }
+        // A hold raid: raid power is the garrison's 1.1–1.4×, so it always
+        // overruns the walls and carries off 10% of the hold's stores.
+        let raidPower = Int((Double(pick.power) * Double.random(in: 1.1...1.4)).rounded())
+        let food = Int(floor(Double(game.holds[hi].food) * 0.1))
+        let wood = Int(floor(Double(game.holds[hi].wood) * 0.1))
+        game.holds[hi].food -= food
+        game.holds[hi].wood -= wood
+        addLog("Raid (power \(comma(raidPower))) overran \(pick.name) — \(comma(food + wood)) supplies lost.")
         return true
     }
 

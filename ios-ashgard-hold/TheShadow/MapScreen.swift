@@ -262,6 +262,14 @@ struct TileSheet: View {
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundColor(hold.owner == nil ? BW.subtext : BW.text)
             }
+            HStack {
+                Text("Raid Power").bodyLine()
+                Spacer()
+                let range = store.raidPowerRange(hold.power)
+                Text("\(store.comma(range.low))–\(store.comma(range.high))")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(BW.text)
+            }
         }
         if hold != nil, (hold!.shieldUntil) > store.now() {
             TimelineView(.periodic(from: .now, by: 1)) { context in

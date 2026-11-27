@@ -68,7 +68,7 @@ struct TutorialStep {
         ),
         TutorialStep(
             title: "To war",
-            text: "Raise the Keep, collect your lots, and keep training while your shield holds — Hold 1 raids every three minutes once it ends. The rest is conquest.",
+            text: "Raise the Keep, collect your lots, and keep training while your shield holds — raids strike every 90 to 300 seconds once it ends. The rest is conquest.",
             tab: .castle
         ),
     ]
